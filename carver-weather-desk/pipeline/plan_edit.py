@@ -11,12 +11,18 @@ Desk Window (owner, 6 Nov 2026): not on screen all the time. Inside box sections
 again) and each appearance can be another size/place: main 720x405 top right most often, A/B/C smaller, top left or
 bottom right sometimes. host_box.schedule() plans it; every switch is a box wipe.
 Breaks (natsound_after) hide and pause Glenn at a section end while the footage plays with full sound.
+Host items (11 Nov 2026): Glenn's window, full-host and end-screen items cut straight from host/glenn_raw.mp4 with a
+"crop" box (source pixels, from host_meta.json). CapCut crops them itself; nothing is re-encoded. Episodes prepped before
+11 Nov (host_meta without "host_files": "raw") keep using their host_*.mp4 copies.
+--render load (11 Nov 2026, 4-core laptop): cards render a few at a time, longest first, next to the overlays and the base
+shots (enc.workers); unchanged cards are not re-rendered (--force renders all); everything runs below normal priority.
 """
-import json, re, subprocess, sys
+import json, os, re, subprocess, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from align_host import norm_words
+from enc import low_priority, workers
 import host_box as HB
 
 CWD = Path(__file__).resolve().parents[1]
@@ -51,6 +57,7 @@ class Plan:
         self.A = json.loads((ep / "edit/align.json").read_text(encoding="utf-8"))
         self.M = json.loads((ep / "host/host_meta.json").read_text(encoding="utf-8"))
         self.fps = self.M["fps"]
+        self.raw_host = self.M.get("host_files") == "raw"           # prep_host.py from 11 Nov: crops, no encoded copies
         self.secs = self.S["sections"]; self.ids = [s["id"] for s in self.secs]
         self.warn = []
         self.name = sys.argv[sys.argv.index("--name") + 1] if "--name" in sys.argv else None     # e.g. CWD_slug_v2
@@ -66,6 +73,19 @@ class Plan:
 
     def q(self, t):
         return round(round(t * self.fps) / self.fps, 4)
+
+    # ---------- host sources ----------
+    def host_box_src(self, preset):
+        """Desk Window look -> {"src", "crop"}: the HeyGen file + that look's face-placed crop box."""
+        if self.raw_host:
+            return {"src": self.M["raw"], "crop": self.M["box_rects_src"][preset]}
+        return {"src": HB.host_src(preset)}
+
+    def host_end_src(self):
+        return {"src": self.M["raw"], "crop": self.M["end_rect_src"]} if self.raw_host else {"src": "host/host_end.mp4"}
+
+    def host_full_src(self):
+        return {"src": self.M.get("full_src", "host/host_full.mp4")}
 
     # ---------- anchors ----------
     def anchor(self, sid, phrase):
@@ -189,7 +209,9 @@ class Plan:
                 want = SHOT_PATTERN[(len(jobs["base"])) % len(SHOT_PATTERN)]
                 if t1 - t < want + 2.0:
                     want = t1 - t
-                cid = pool[k % len(pool)]; k += 1
+                # 18 Nov: least-used clip of the pool first (script order breaks ties); was pool[k], which restarted
+                # at the section's first clip on every gap and repeated it up to 5 times
+                cid = min(pool, key=lambda c: (len(self.lib[c]["used"]), pool.index(c))); k += 1
                 t = q(add_shot(cid, t, q(min(t1, t + want)), sec=sec))
 
         for sg in osegs:
@@ -235,8 +257,13 @@ class Plan:
                         marks.append((q(out(at, True)), v["id"]))
             t = t0
             for at, cid in sorted(marks):
-                fill(t, at, [p for p in pool if p != cid] or pool, sg["sec"]); t = at
-                nxt = min([m for m, _ in marks if m > at] + [t1]); t = q(add_shot(cid, t, min(nxt, t + 6.5), sec=sg["sec"]))
+                if 0 < at - t < 1.0:       # 18 Nov: the previous clip ran out just short of this anchor -> start it early, no sliver
+                    at = t
+                fill(t, at,[p for p in pool if p != cid] or pool, sg["sec"]); t = at
+                nxt = min([m for m, _ in marks if m > at] + [t1]); end = min(nxt, t + 6.5)
+                if nxt - end < 2.0:        # 18 Nov: no sub-2 s filler flash before the next anchor; hold this clip instead
+                    end = nxt
+                t = q(add_shot(cid, t, end, sec=sg["sec"]))
             fill(t, t1, pool, sg["sec"])
 
         # ---------- Desk Window schedule (owner 6 Nov: on/off rhythm, varied size + position) ----------
@@ -261,7 +288,11 @@ class Plan:
             busy.append((sting_at, sting_at + STING_DUR))
         cards = [(it["start"], it["start"] + it["dur"]) for it in tracks["base"] if it.get("label", "").startswith("card")]
         forced = [(t - 0.8, t + d + 0.4) for t, d, _, _ in cta_plan]
-        win_pieces = HB.schedule(box_runs, fps, starts, forced, busy, cards)
+        sequence = HB.FX_SEQ
+        if "design_number" in self.S:
+            from designs import episode_design
+            _, sequence = episode_design(self.S["design_number"])
+        win_pieces = HB.schedule(box_runs, fps, starts, forced, busy, cards, fx_sequence=sequence)
         brk_in = [sg["t0"] for sg in osegs if sg["kind"] == "break"]; brk_out = [sg["t1"] for sg in osegs if sg["kind"] == "break"]
         for p in win_pieces:
             # a transition plays where the window itself switches: inside a box run, or at a nat-sound break edge
@@ -271,7 +302,7 @@ class Plan:
             p["keys"] = HB.move_keys(p["fx"], p["preset"], p["pos"], round(p["t1"] - p["t0"], 4), p["do_in"], p["do_out"])                 if HB.FX[p["fx"]]["type"] == "move" else {}
             sg = next(s for s in osegs if s["kind"].startswith("box") and s["t0"] - 1e-3 <= p["t0"] < s["t1"])
             x, y, w, h = HB.rect(p["preset"], p["pos"])
-            tracks["host_box"].append({"src": HB.host_src(p["preset"]), "start": p["t0"], "dur": round(p["t1"] - p["t0"], 4),
+            tracks["host_box"].append({**self.host_box_src(p["preset"]), "start": p["t0"], "dur": round(p["t1"] - p["t0"], 4),
                                        "in": round(sg["h0"] + p["t0"] - sg["t0"], 4), "x": x, "y": y, "w": w, "h": h,
                                        "label": f"window {p['preset']} {p['pos']} {p['fx']}", **p["keys"]})
 
@@ -281,11 +312,11 @@ class Plan:
             if sg["kind"].startswith("box"):
                 continue                                         # the Desk Window schedule placed these
             elif sg["kind"] == "full-host":
-                tracks["host_full"].append({"src": "host/host_full.mp4", "start": sg["t0"], "dur": d, "in": round(sg["h0"], 4)})
+                tracks["host_full"].append({**self.host_full_src(), "start": sg["t0"], "dur": d, "in": round(sg["h0"], 4)})
             elif sg["kind"] == "endscreen":
                 live = min(d, self.M["dur"] - sg["h0"] - 0.05, vo_end + 0.6 - sg["h0"])
                 live = round(int(live * fps + 1e-6) / fps, 4)            # whole frames, so the plate starts exactly after it
-                tracks["host_box"].append({"src": "host/host_end.mp4", "start": sg["t0"], "dur": live, "in": round(sg["h0"], 4),
+                tracks["host_box"].append({**self.host_end_src(), "start": sg["t0"], "dur": live, "in": round(sg["h0"], 4),
                                            "x": END_HOST[0], "y": END_HOST[1], "w": END_HOST[2], "h": END_HOST[3]})
                 if d - live > 0.1:
                     tracks["host_box"].append({"src": f"{BK}/graphics/end_plate.png", "start": q(sg["t0"] + live), "dur": round(d - live, 4),
@@ -466,7 +497,8 @@ class Plan:
             sg = next(g for g in self.osegs if g["sec"] == s["id"] and g["kind"] != "break")
             markers.append({"t": sg["t0"], "label": f"{s['id']} {s['title']}"})
         name = self.name or f"CWD_{self.ep.name[11:] if self.ep.name[:4].isdigit() else self.ep.name}_v1"
-        return {"version": 1, "name": name, "root": self.ep.as_posix(),
+        design = {"design_number": self.S["design_number"]} if "design_number" in self.S else {}
+        return {**design, "version": 1, "name": name, "root": self.ep.as_posix(),
                 "w": 1920, "h": 1080, "fps": self.fps, "duration": self.T, "tracks": vids + auds, "markers": markers}
 
     def report(self):
@@ -539,6 +571,7 @@ def resolve_card_specs(plan):
         if not src.exists():
             plan.warn.append(f"card spec missing: graphics/cards/{cid}.json"); continue
         spec = json.loads(src.read_text(encoding="utf-8")); spec["dur"] = j["dur"]; spec["id"] = cid
+        spec["fps"] = plan.fps                                   # cards at the project fps (25 for HeyGen), not 30
 
         def walk(o):
             if isinstance(o, dict):
@@ -555,11 +588,24 @@ def resolve_card_specs(plan):
                     walk(v)
         walk(spec)
         dst = ep / f"edit/cards/{cid}.json"; dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_text(json.dumps(spec, indent=1), encoding="utf-8"); out[cid] = dst
+        txt = json.dumps(spec, indent=1)
+        if not dst.exists() or dst.read_text(encoding="utf-8") != txt:      # rewrite only on change: its time marks the card stale
+            dst.write_text(txt, encoding="utf-8")
+        out[cid] = dst
     return out
 
 
+def card_fresh(ep, cid, spec):
+    """The card's MP4 is newer than its resolved spec and every card template: re-rendering would give the same file."""
+    mp4 = ep / f"graphics/cards/{cid}.mp4"
+    if not mp4.exists() or mp4.stat().st_size == 0:
+        return False
+    newest = max([spec.stat().st_mtime] + [f.stat().st_mtime for f in (CWD / "pipeline/cards").iterdir() if f.is_file()])
+    return mp4.stat().st_mtime > newest
+
+
 def main():
+    low_priority()                                               # the PC stays usable while this runs (enc.py)
     ep = Path(sys.argv[1]).resolve()
     P = Plan(ep).run()
     render = "--render" in sys.argv
@@ -569,16 +615,29 @@ def main():
     (ep / "edit/timeline.json").write_text(json.dumps(tl, indent=1), encoding="utf-8")
     (ep / "edit/jobs.json").write_text(json.dumps(P.jobs, indent=1), encoding="utf-8")
     if render:
+        from concurrent.futures import ThreadPoolExecutor
         from motion import render_jobs
         cards = resolve_card_specs(P)
-        procs = [subprocess.Popen([sys.executable, str(CWD / "pipeline/make_card.py"), str(spec), str(ep / f"graphics/cards/{cid}.mp4")])
-                 for cid, spec in cards.items()]
-        render_jobs(P.jobs["gfx"], workers=4)
-        subprocess.run([sys.executable, str(CWD / "pipeline/build_base.py"), str(ep)], check=True)
-        for p in procs:
-            p.wait()
-            if p.returncode:
-                P.warn.append(f"make_card failed ({p.args[2]})")
+        todo = [(cid, spec) for cid, spec in cards.items() if "--force" in sys.argv or not card_fresh(ep, cid, spec)]
+        todo.sort(key=lambda cs: -json.loads(cs[1].read_text(encoding="utf-8"))["dur"])     # longest first: they set the finish
+        print(f"cards: {len(todo)} to render, {len(cards) - len(todo)} unchanged", flush=True)
+
+        def card(cs):
+            cid, spec = cs
+            r = subprocess.run([sys.executable, str(CWD / "pipeline/make_card.py"), str(spec), str(ep / f"graphics/cards/{cid}.mp4")])
+            return spec, r.returncode
+
+        # Load budget (11 Nov 2026): before, all cards + cpu_count overlay workers + cpu_count encoders started at once
+        # (~25 heavy programs on 4 cores) and froze the PC. Now: cards nb at a time, overlays and base shots next to them.
+        nb, nv = workers("browser"), workers("video")
+        with ThreadPoolExecutor(nb) as pool:
+            futs = [pool.submit(card, cs) for cs in todo]
+            render_jobs(P.jobs["gfx"], workers=max(1, nb - 1))
+            subprocess.run([sys.executable, str(CWD / "pipeline/build_base.py"), str(ep), "--workers", str(max(1, nv - 1))], check=True)
+            for f in futs:
+                spec, rc = f.result()
+                if rc:
+                    P.warn.append(f"make_card failed ({spec})")
     rep = P.report(); (ep / "edit/plan_report.txt").write_text(rep, encoding="utf-8"); print(rep)
 
 

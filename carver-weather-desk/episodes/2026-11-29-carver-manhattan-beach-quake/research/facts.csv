@@ -1,0 +1,13 @@
+id,office,issue_utc,scope,fact,persistent_source
+E01,USGS,2026-11-28 17:30 UTC,Mainshock,"Reviewed M5.0, about 5 km southwest of Manhattan Beach.",https://earthquake.usgs.gov/earthquakes/eventpage/ci41581136/executive
+E02,USGS,2026-11-28 19:41 UTC,Aftershock,M4.5 offshore at 11:41 a.m. PST.,https://earthquake.usgs.gov/earthquakes/eventpage/ci41581512/executive
+E03,USGS,2026-11-29 11:40 UTC,1-week OAF,"Nov 29 03:40 PST to Dec 6 03:40 PST. At least one M5+ 3.932%, M6+ 0.4005%, M7+ 0.04012% (about one in 2,500).",https://earthquake.usgs.gov/product/oaf/ci41581136/us/1795952434996/forecast.json
+E04,USGS,checked Nov 29,Predictability,"Scientific prediction specifying the time, magnitude and location is unavailable.",https://www.usgs.gov/faqs/can-you-predict-earthquakes
+E05,USGS,checked Nov 29,ShakeAlert,A network detects an earthquake already underway; a message may precede strong shaking.,https://www.usgs.gov/programs/earthquake-hazards/science/shakealert
+E06,City of Manhattan Beach,2026-11-28 evening PST,Pier and inspections,"City reported temporary precautionary pier closure, no tsunami threat at that time, some red or yellow tags. No count provided.",https://www.pubt.io/view/F84AB680EE721D2E9E99CA3238319E3B5F409E5A
+E07,City of Manhattan Beach,2026-11-28 evening PST,Aftershocks,"Drop, cover and hold on. Stay away from damaged structures and downed wires.",https://www.pubt.io/view/F84AB680EE721D2E9E99CA3238319E3B5F409E5A
+E08,California OES,2023 manual,Placards,Red unsafe to enter or use; only Building Official can authorize entry. Yellow allows use specified on individual placard.,https://www.caloes.ca.gov/wp-content/uploads/Recovery/Documents/SAP-Coordinator-Manual-2023-vs-12.pdf
+E09,City of Manhattan Beach,2026-11-28 evening PST,Chimney,Qualified professional must inspect before fireplace use. Check CO detectors especially near sleeping areas.,https://www.pubt.io/view/F84AB680EE721D2E9E99CA3238319E3B5F409E5A
+E10,City of Manhattan Beach,2026-11-28 evening PST,Rain preparation,"Check roofs, chimneys, gutters and drains. Resident sandbags available at Fire Station #1 per release.",https://www.pubt.io/view/F84AB680EE721D2E9E99CA3238319E3B5F409E5A
+E11,NWS Los Angeles/Oxnard,2026-11-29 09:01 UTC,LA County beaches zone CAZ366,Chance of rain late Sunday night and Monday; rain forecast Monday night after midnight and Tuesday.,https://mesonet.agron.iastate.edu/wx/afos/p.php?pil=ZFPLOX&e=202611290901
+E12,City of Manhattan Beach,2026-11-28 evening PST,"Gas, CO and alert contacts","Leave first, avoid switches/phones; outside, call 911 and SoCalGas 877-238-0092. CO alarm: fresh air and 911; keep supplies accessible.",https://www.pubt.io/view/F84AB680EE721D2E9E99CA3238319E3B5F409E5A

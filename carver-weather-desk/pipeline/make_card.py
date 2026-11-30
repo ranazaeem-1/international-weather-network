@@ -4,9 +4,11 @@
   python make_card.py a.json b.json c.json --png -j 4             several specs, in parallel
   python make_card.py --episode <ep_dir> [--force] [-j 4]          every graphics/cards/*.json whose MP4 is
                                                                    missing or older than the spec
-Output: 1920x1080, 30 fps, opaque h264 MP4 (crf 16), exactly `dur` seconds. Spec format: docs/cards.md.
+Output: 1920x1080 opaque h264 MP4, exactly `dur` seconds, at the spec's "fps" (plan_edit.py sets the project fps,
+25 for HeyGen renders; default 30). Spec format: docs/cards.md.
 Map cards with a video base render their overlay as a ProRes 4444 alpha MOV and are composited over the
 loop with ffmpeg (no Ken Burns on video bases).
+Encoding uses enc.h264 (Intel Quick Sync on the 11 Nov laptop) and runs below normal priority (enc.low_priority).
 """
 import argparse, json, math, pathlib, subprocess, sys, tempfile, time, urllib.parse
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -19,9 +21,10 @@ DEFAULT_GOES = ROOT / "brand-kit" / "src" / "goes_conus.jpg"
 sys.path.insert(0, str(HERE))
 import goes_px                     # noqa: E402
 from render_html import render     # noqa: E402
+from enc import h264, low_priority, run, workers  # noqa: E402
 
 TYPES = ("map", "stat", "chart", "timeline", "list", "split", "document")
-FPS = 30
+FPS = 30                           # default when the spec has no "fps"
 
 
 class SpecError(ValueError):
@@ -209,18 +212,19 @@ def resolve(S, spec_dir):
     return R
 
 
-def composite(R, mov, out, dur, crf=16):
+def composite(R, mov, out, dur, crf=16, fps=FPS):
     V = R["_view"]; k = V["k"]
     sw, sh = math.ceil(V["img_w"] * k), math.ceil(V["img_h"] * k)
     cx, cy = min(round(V["x0"] * k), sw - 1920), min(round(V["y0"] * k), sh - 1080)
-    n = round(dur * FPS)
-    fc = (f"[0:v]fps={FPS},scale={sw}:{sh}:flags=lanczos,crop=1920:1080:{cx}:{cy},setsar=1[b];"
+    n = round(dur * fps)
+    fc = (f"[0:v]fps={fps},scale={sw}:{sh}:flags=lanczos,crop=1920:1080:{cx}:{cy},setsar=1[b];"
           f"[b][1:v]overlay=0:0:format=auto,scale=out_range=tv:out_color_matrix=bt709,format=yuv420p[v]")
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-stream_loop", "-1", "-i", R["_video"], "-i", str(mov),
-                    "-filter_complex", fc, "-map", "[v]", "-frames:v", str(n), "-r", str(FPS), "-an",
-                    "-c:v", "libx264", "-crf", str(crf), "-preset", "medium", "-pix_fmt", "yuv420p", "-color_range", "tv",
-                    "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-movflags", "+faststart",
-                    str(out)], check=True)
+    codec = ["-c:v", "libx264", "-crf", str(crf), "-preset", "medium"] if h264()[1] == "libx264" else h264("inter")
+    run(["ffmpeg", "-v", "error", "-y", "-stream_loop", "-1", "-i", R["_video"], "-i", str(mov),
+         "-filter_complex", fc, "-map", "[v]", "-frames:v", str(n), "-r", str(fps), "-an",
+         *codec, "-pix_fmt", "yuv420p", "-color_range", "tv",
+         "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-movflags", "+faststart",
+         str(out)], check=True)
 
 
 def out_path(spec_path, S):
@@ -245,22 +249,23 @@ def render_card(spec_path, out=None, png=None, log=print):
         q = urllib.parse.urlencode({"spec": js.as_uri()})
         html = CARDS / f"{R['type']}.html"
         dur, crf = R["dur"], int(R.get("crf", 16))
+        fps = R.get("fps") or FPS
         st = R.get("still_at")
         if R.get("_video"):
             mov = td / "overlay.mov"
-            info = render(html, mov, transparent=True, dur=dur, fps=FPS, q=q, log=msgs.append)
-            composite(R, mov, out, dur, crf)
+            info = render(html, mov, transparent=True, dur=dur, fps=fps, q=q, log=msgs.append)
+            composite(R, mov, out, dur, crf, fps)
             if png:
-                t = st if st is not None else min(dur - 1 / FPS, (info["end"] or dur * .6) + .4)
+                t = st if st is not None else min(dur - 1 / fps, (info["end"] or dur * .6) + .4)
                 subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{t:.3f}", "-i", str(out), "-frames:v", "1", str(png)], check=True)
                 info["still_t"] = t
         else:
-            info = render(html, out, dur=dur, fps=FPS, q=q, crf=crf, jpeg=True,
+            info = render(html, out, dur=dur, fps=fps, q=q, crf=crf, jpeg=True,
                           still_too=(st, png) if png else None, log=msgs.append)
     dt = time.time() - t0
     msgs = [m for m in msgs if "warn" in m.lower() or "error" in m.lower()]
     res = {"spec": str(spec_path), "out": str(out), "png": str(png) if png else None, "sec": round(dt, 1),
-           "frames": round(R["dur"] * FPS), "zones": info.get("zones", []), "warnings": warns + msgs, "still_t": info.get("still_t")}
+           "frames": round(R["dur"] * (R.get("fps") or FPS)), "zones": info.get("zones", []), "warnings": warns + msgs, "still_t": info.get("still_t")}
     if log:
         log(f"{out.name}: {res['frames']} frames in {dt:.1f} s" + (f"  (still @ {res['still_t']:.2f} s)" if png and res["still_t"] is not None else ""))
         for z in res["zones"]:
@@ -278,7 +283,7 @@ def _job(args):
         return {"spec": spec, "error": f"{type(e).__name__}: {e}"}
 
 
-def run_many(jobs, workers=4):
+def run_many(jobs, workers=2):
     results = []
     with ProcessPoolExecutor(max_workers=max(1, workers)) as ex:
         futs = [ex.submit(_job, j) for j in jobs]
@@ -295,7 +300,7 @@ def run_many(jobs, workers=4):
     return results
 
 
-def episode(ep, force=False, workers=4, png=False):
+def episode(ep, force=False, workers=2, png=False):
     cdir = pathlib.Path(ep) / "graphics" / "cards"
     specs = sorted(cdir.glob("*.json"))
     jobs = []
@@ -314,8 +319,9 @@ def main():
     ap.add_argument("--episode", help="episode dir: render stale graphics/cards/*.json")
     ap.add_argument("--force", action="store_true", help="with --episode: re-render everything")
     ap.add_argument("--png", nargs="?", const=True, default=False, help="also save a still after all elements entered")
-    ap.add_argument("-j", "--jobs", type=int, default=4)
+    ap.add_argument("-j", "--jobs", type=int, default=workers("browser"), help="cards rendered at once (default: half the CPU cores)")
     a = ap.parse_args()
+    low_priority()
     t0 = time.time()
     if a.episode:
         rs = episode(a.episode, a.force, a.jobs, bool(a.png))

@@ -1,9 +1,9 @@
 """Render edit/timeline.json -> exports/<name>.mp4 (the same timeline the CapCut draft is built from).
 
-  python compose.py <episode_dir> [--chunk 20] [--workers 3] [--range a,b] [--sheet]
+  python compose.py <episode_dir> [--chunk 20] [--workers N] [--range a,b] [--sheet]   (default N: enc.workers)
 
 Video: the timeline is cut into ~20 s chunks rendered in parallel (ffmpeg overlay graph per chunk, 4:4:4 compositing,
-       h264_nvenc, or libx264 without an NVIDIA GPU), then concatenated losslessly. Every track item is seeked into its chunk, so cuts are frame-exact.
+       enc.h264: NVENC, Intel Quick Sync or libx264, with a libx264 retry), then concatenated losslessly. Every track item is seeked into its chunk, so cuts are frame-exact.
 Audio: mixed in numpy at 48 kHz (voice, base clips' nat sound at their timeline volumes + fades, sfx), then a two-pass
        loudnorm to -16 LUFS / -1.5 dBTP.
 --range a,b renders just that span (seconds) for a quick look; --sheet writes a QC contact sheet next to the export.
@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
-from enc import h264
+from enc import h264, low_priority, workers as n_workers, run as enc_run
 
 SR = 48000
 STILL = {".png", ".jpg", ".jpeg"}
@@ -91,7 +91,10 @@ def chunk_cmd(tl, f0, f1, out):
                 sin = it.get("in", 0.0) + (seg0 - s0)
                 args += ["-ss", f"{sin:.4f}", "-t", f"{d + 0.2:.4f}", "-i", str(p)]
                 chain.append(f"trim=duration={d:.4f}")
-                if vsize(p) != (w, h):
+                crop = it.get("crop")                                     # [x, y, w, h] source pixels (Glenn's window looks)
+                if crop:
+                    chain.append(f"crop={crop[2]}:{crop[3]}:{crop[0]}:{crop[1]}")
+                if crop or vsize(p) != (w, h):
                     chain.append(f"scale={w}:{h}:flags=lanczos")
                 if ext == ".mov":
                     chain.append("format=yuva444p")
@@ -181,17 +184,18 @@ def sheet(tl, mp4, out, a=0.0):
 
 
 def main():
+    low_priority()
     ep = Path(sys.argv[1]).resolve(); av = sys.argv
     tl = json.loads((ep / "edit/timeline.json").read_text(encoding="utf-8"))
     fps = tl["fps"]; chunk = float(av[av.index("--chunk") + 1]) if "--chunk" in av else 20.0
-    workers = int(av[av.index("--workers") + 1]) if "--workers" in av else 3
+    workers = int(av[av.index("--workers") + 1]) if "--workers" in av else n_workers("video")
     a, b = (map(float, av[av.index("--range") + 1].split(","))) if "--range" in av else (0.0, tl["duration"])
     F0, F1 = round(a * fps), round(min(b, tl["duration"]) * fps); step = int(chunk * fps)
     work = ep / "edit/_render"; shutil.rmtree(work, ignore_errors=True); work.mkdir(parents=True)
     parts = [(f, min(F1, f + step), work / f"c{i:03d}.mp4") for i, f in enumerate(range(F0, F1, step))]
 
     def run(p):
-        r = subprocess.run(chunk_cmd(tl, *p), capture_output=True, text=True)
+        r = enc_run(chunk_cmd(tl, *p))
         if r.returncode:
             raise RuntimeError(f"chunk {p[2].name}: {r.stderr[-1500:]}")
         return p[2].name

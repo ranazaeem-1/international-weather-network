@@ -1,5 +1,7 @@
 # Carver Weather Desk: production workflow
 
+For field footage, follow the November 26 owner direction in the repo’s `AGENTS.md`. Find the original on-scene recordings and preserve their sound during Glenn’s field breaks. When the brief calls for eyewitness-only footage, use creator originals for every field shot.
+
 The channel is **Carver Weather Desk** (@CarverWeatherDesk). The host is **Glenn Carver**, an AI avatar the owner renders in HeyGen.
 - Coverage: US weather events now, global later. English only, no Spanish edition for now.
 - Reference channel: youtube.com/@WaltMercerReport. Studied 4 Nov 2026; findings are in `docs/script-guide.md` §1.
@@ -12,11 +14,30 @@ The channel is **Carver Weather Desk** (@CarverWeatherDesk). The host is **Glenn
    - I also paste it in the reply, ready to copy.
    - There are no part files and no extra instructions.
 3. **The owner** renders it later as **one continuous HeyGen video** of Glenn. HeyGen's voice is the final voiceover. They send the video, which I save as `host/glenn_raw.mp4`.
-4. **I** create the video: a rendered MP4 plus a CapCut draft.
+4. **I** create the video as a **CapCut draft only** (owner, 6 Nov 2026: no final MP4 render; the owner exports from CapCut).
 
-**Maximum length: 12:00 for the finished video** (owner, 4 Nov). That is about 1,650 words, or 11:00 of speech at 150 wpm, plus breaks and the end screen. `script_tools.py` fails any script estimated over 12:00.
+**November 25, 2026 owner update. Every finished video runs 10:00–12:00.** Count the recorded host, field breaks and end screen together. Verify the installed CapCut timeline duration. Deliver the editable draft.
+
+**Glenn’s HeyGen narration must fit within 5:00** (owner, November 26, 2026). Match the November 25 parade episode for length. Its 832-word script rendered at 4:25.36. Aim for about 820 words and check the estimate against that recorded pace before handoff. Use event footage and audible field breaks to reach the finished 10:00–12:00 runtime. Check Glenn’s actual duration when the HeyGen render arrives.
 
 ## Steps
+
+### Episode design rotation
+
+Starting with the episode after the November 25 parade report, rotate through the following six designs in order. At intake, run `python pipeline/designs.py` from the Carver directory. Copy its `design_number` line into the YAML header of the new episode’s `script/script.md`. Keep the number across revisions of that episode. Episode seven returns to the first design. The planner selects the matching Desk Window transitions. Use the row below to write Glenn’s opening and payoff and to storyboard the main graphic.
+
+| Design | How Glenn tells the story | What moves on screen |
+|---|---|---|
+| Forecast clock | Open on the hour a decision has to be made. Work through arrival, peak and improvement. Close by answering when the window opens again. | A horizontal time bar advances between three local-time labels. Cut to matching field footage as each label lights. Slide the desk window in from the edge. |
+| Field report | Open on one verified observation. Let an eyewitness or agency clip be heard, identify when and where it was recorded, then explain what that observation means for the forecast. Return to the same location at the end. | Start on the recorded scene with Glenn in the desk window. Reveal place and time in two beats, then pull back to a locator map. The window rises back into frame after the field break. |
+| Route briefing | Follow one real journey from origin through the exposed stretch to the destination. Answer when conditions change along the way. | Trace the route between labeled stops. Pause on the affected crossing or pass, cut to its footage, then resume the trace. Use lateral slides for movement along the route. |
+| The deciding number | Start with a verified threshold and the local decision it controls. Explain the units, compare a timestamped reading or forecast, and say who makes the call. | Draw a fixed threshold line on a gauge, then reveal separate observed and forecast markers. Use a blinds reveal for the comparison and hold the completed scale for reading. |
+| Two places | Open with one practical question in two named places. Give each place the same comparison, then explain why timing or impacts diverge. | Open two labeled panels with a doors transition. Use matching axes, units and local-time labels. Expand one panel for field footage, then reunite the pair for the takeaway. |
+| Forecast update | Start with what changed since a dated advisory. Explain the evidence for the change, what is still uncertain and what the next official update can resolve. | Reveal the earlier advisory first, then the newer issue time. Highlight only the changed area, time or value. Use the radar sweep to introduce the evidence. |
+
+Choose the local example before writing the hook. If an episode lacks a numeric threshold, use a documented decision point for that graphic. When an advisory is unchanged, compare the forecast with a new timestamped observation. Use the Carver brand kit, Glenn’s Desk Window, and the channel’s existing label and type styles for all six.
+
+**Subscribe timing.** Give the spoken ask a reason tied to the opening question, such as the next tide reading or a road reopening update. Target **1:30–2:30** on the edited timeline. Anchor the card to Glenn’s actual subscribe words. Verify that the spoken ask and its animation both finish **before 3:00** in the installed draft, counting the intro, interviews and field breaks. If an insert pushes the ask late, place that insert after the ask and recheck.
 
 1. **Intake.** Confirm the channel first: the "IWN or Carver?" question in the IWN repo's `AGENTS.md`. Then confirm the story and the owner's links. Create `episodes/YYYY-MM-DD-slug/` with `research/ script/ clips/ graphics/ host/ edit/ exports/ delivery/`.
 2. **Research and footage, in parallel and time-boxed.** Same rules as IWN `worflow.md` §4–6:
@@ -39,7 +60,7 @@ The channel is **Carver Weather Desk** (@CarverWeatherDesk). The host is **Glenn
      - inbox callback (S04, when one fits)
      - pinned list (S06)
      - share to one person (S08)
-     - subscribe for the answer (S10)
+     - early subscribe for the next update, timed on the edited clock as described above
      - question of the day + watch next (S12)
 
      Each has its `cta:` kind and `cta_copy` card. A pinned beat needs `pinned_comment:`, which the build writes to `script/pinned_comment.txt`. The lint checks the beat plan and the spacing.
@@ -58,7 +79,7 @@ The channel is **Carver Weather Desk** (@CarverWeatherDesk). The host is **Glenn
    - strap, ticker and bug
    - CTAs
    - intro sting at the name line, and outro / end screen
-   Render 1920x1080 30 fps MP4 at -16 LUFS on the host audio, and build the CapCut draft.
+   Build the CapCut draft. Do not render the final MP4 (owner, 6 Nov 2026); `compose.py` is only for a render the owner asks for.
 7. **QC.** Watch these points:
    - every section start
    - each full-host moment
@@ -67,7 +88,7 @@ The channel is **Carver Weather Desk** (@CarverWeatherDesk). The host is **Glenn
    - no source credits on screen (owner's choice)
    - no Thai or other placeholder footage left in
    Then make a contact sheet per shot.
-8. **Delivery.** Put the MP4 and the CapCut draft in `delivery/`, plus `pinned_comment.txt` when the script has a pinned beat. The owner pins that comment right after upload, because the script tells viewers it's there. The upload copy format follows once titles are decided.
+8. **Delivery.** Report the CapCut draft name, and put the upload copy (`youtube.md`) in `delivery/`, plus `pinned_comment.txt` when the script has a pinned beat. The owner pins that comment right after upload, because the script tells viewers it's there. The upload copy format follows once titles are decided.
 
 ## Screen layout rules (brand kit: `brand-kit/`)
 
@@ -125,11 +146,11 @@ All commands run from `carver-weather-desk/pipeline/`, with `<ep>` = `../episode
 |---|---|---|
 | 1 | `python script_tools.py build <ep>` (lint; fails if the estimated video is over 12:00; `--demo` relaxes the template checks) | `script/heygen_paste.txt` (ONE script for HeyGen), `sections.json` |
 | 2 | The owner renders HeyGen. Save it as `host/glenn_raw.mp4` | |
-| 3 | `python prep_host.py <ep>` | `host/host_full.mp4`, `host_box.mp4` (main 720×405) + `host_box_A/B/C.mp4` (face-placed crops per window look), `host_end.mp4`, `vo.wav` (-16 LUFS), `host_meta.json` |
+| 3 | `python prep_host.py <ep>` (about 1 min) | `vo.wav` (-16 LUFS) and `host_meta.json`, with the face-placed crop box of every window look and the end screen. No video copies (11 Nov 2026): CapCut crops Glenn straight from `glenn_raw.mp4`. `--encode` brings back the old `host_*.mp4` copies |
 | 4 | `python align_host.py <ep>` (faster-whisper word times + script matching, expect > 90% matched) | `edit/align.json`: section starts and every `@ "anchor"` time |
 | 5 | Write card specs `graphics/cards/<id>.json` (format: `docs/cards.md`). Use `"at_words": "<spoken words>"` and the planner turns each into a time | |
-| 6 | `python plan_edit.py <ep> --render` | `edit/timeline.json`, plus rendered cards, straps, chips, CTAs, supers, ticker and base shots; `edit/plan_report.txt` lists shots and warnings |
-| 7 | `python compose.py <ep> --sheet` (chunked NVENC, about 3× real time) | `exports/<name>.mp4` + `_qc.jpg` |
+| 6 | `python plan_edit.py <ep> --render` (cards 2 at a time, longest first; unchanged cards are skipped, `--force` renders all) | `edit/timeline.json`, plus rendered cards, straps, chips, CTAs, supers, ticker and base shots; `edit/plan_report.txt` lists shots and warnings |
+| 7 | *Skipped by default (owner, 6 Nov 2026: CapCut draft only).* `python compose.py <ep> --sheet` only if the owner asks for an MP4 | `exports/<name>.mp4` + `_qc.jpg` |
 | 8 | `python build_capcut.py <ep>` (`--name …_v2` if the draft is open in CapCut) | CapCut draft `<name>` in the CapCut drafts folder |
 
 **Brand motion kit** (re-render only after design changes): `python make_brand_motion.py`. It produces:
@@ -142,8 +163,15 @@ All commands run from `carver-weather-desk/pipeline/`, with `<ep>` = `../episode
 **Demo (pipeline test, fictional, never upload):** `episodes/0000-00-00-pipeline-demo`. The footage is the Phuket flood clips as placeholders, and the voice is an edge-tts stand-in for HeyGen (`prep_host.py --standin`).
 
 **Gotchas:**
+- **This PC has no NVIDIA GPU** (checked 11 Nov 2026): an i7-1165G7 laptop, 4 cores, Intel Iris Xe. Before that day the pipeline assumed an RTX 4050, so everything ran on the CPU, about 25 heavy jobs ran at once, and a build took about 1 h 45 min while freezing the PC.
+  - `pipeline/enc.py` now picks Intel Quick Sync for video, runs every script below normal priority, caps parallel jobs, and lets Chromium draw on the GPU. Details are in the README's Setup section.
+  - Before adding parallel work, use `enc.workers()`, never `os.cpu_count()`.
 - OpenCV 5 has no Haar cascades. `prep_host` uses YuNet (`pipeline/models/face_detection_yunet_2023mar.onnx`).
-- faster-whisper runs on the GPU (RTX 4050) through the pip wheels `nvidia-cublas-cu12` + `nvidia-cudnn-cu12`, installed 4 Nov. `align_host` adds their DLL folders itself. With `medium.en`, 20 s of audio takes about 7 s, so a full episode takes about a minute. If those DLLs go missing it falls back to the CPU at about 2× real time.
+- faster-whisper uses an NVIDIA GPU only if there is one, through the pip wheels `nvidia-cublas-cu12` + `nvidia-cudnn-cu12` (`align_host` adds their DLL folders itself). This PC has none.
+  - On the CPU, `align_host` runs `medium.en` greedy: about 4 min for 9:30 of voice, down from 13 min with beam 5 (tested 11 Nov 2026).
+  - `small.en` was faster but missed sentence starts by up to 0.65 s, which is too loose for card hand-offs.
+- **Empty Desk Window in CapCut 9.7 (owner, 11-12 Nov 2026).** After the owner's CapCut update (6.7 -> 9.7.1), Glenn's window showed its frame with no Glenn inside, plus a thin line across the screen. It happened with CapCut crops of `glenn_raw.mp4` (PNW, 11 Nov) and again with the pre-cut `host_box*.mp4` copies (Storm Charles, 12 Nov). Likely cause: the pre-cut copies had non-square pixels (SAR 1233:1232 and similar, from scaling a 1370x770 crop to 640x360); every layer that rendered had square pixels. `prep_host.py` now adds `setsar=1`, and `build_capcut.py` warns about any non-square `.mp4`. Keep `python prep_host.py <ep> --encode` (pre-cut copies, no CapCut crops). After `build_capcut.py`, check there is no non-square warning and that `host_box` items point at `host_box*.mp4`. To fix an old file without re-encoding: `ffmpeg -i IN -c copy -aspect 16:9 -bsf:v h264_metadata=sample_aspect_ratio=1/1 OUT`. **Second cause, found the same day:** CapCut 9.7 still showed empty windows on the keyframed (slide/rise/fade) Glenn items. Those items started minutes into the 10-minute host file, while every keyframed item that worked starts at 0 of its own file. `build_capcut.py` now cuts each host item into its own clip in `edit/host_cuts/` (in point 0, frame-exact), so check its "host items: N clip(s) cut" line. **Final fix, confirmed by the owner 12 Nov:** v3 still failed (empty frames, and Glenn flicking between two boxes). `build_capcut.py` now bakes every Desk Window appearance into one transparent ProRes 4444 `.mov` (Glenn + chrome + 0.3 s fades, in `edit/windows/`, about 1.2 GB per episode) on the chrome track. Only the end screen keeps a separate Glenn item. Slides and rises are now fades. `CARVER_SPLIT_WINDOW=1` restores the old separate layers.
+- **Stale base shots (12 Nov 2026).** `build_base.py` skips any `edit/base/bNNN.mp4` that already exists, but the numbers are reassigned whenever the plan changes. After changing `visual:` lines and re-planning, delete `edit/base/*.mp4` first, or `build_capcut.py` warns that items run past the end of their files and the shots are wrong.
 - On Windows, `ProcessPoolExecutor` can't start from a stdin script. Run multiprocessing code from a .py file.
 - CapCut's bottom track is magnetic. `build_capcut.py` adds a `canvas` track whenever `base` has gaps.
 - Timeline items on one track must not overlap by even one frame. The CapCut builder refuses them, so keep durations frame-quantized.

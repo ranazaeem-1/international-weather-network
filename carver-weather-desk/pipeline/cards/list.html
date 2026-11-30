@@ -11,7 +11,8 @@ CW.boot(async (S, stage) => {
   const T = CW.title(S.title || { kicker: "WHAT TO DO" }, stage);
   const items = (S.items || []).map(it => typeof it === "string" ? { text: it } : it);
   const lst = el("div", "lst", null, stage);
-  lst.style.top = ((T ? T.getBoundingClientRect().bottom : 130) + 44) + "px";
+  // optional list_top (px): start the rows lower, e.g. 500 to keep them clear of the host box zone (x >= 1130, y <= 475)
+  lst.style.top = (S.list_top ?? ((T ? T.getBoundingClientRect().bottom : 130) + 44)) + "px";
   const rows = items.map((it, i) => el("div", "litem zc", `<div class="n">${i + 1}</div><div class="tx">${rich(it.text)}</div>`, lst));
   CW.fit(lst, CW.limit(S));
   const ats = items.map((it, i) => it.at ?? (.7 + .12 * i));

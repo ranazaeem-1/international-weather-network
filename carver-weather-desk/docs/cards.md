@@ -15,7 +15,9 @@ python pipeline/make_card.py --episode episodes/<ep> [--force]    # stale graphi
 python pipeline/cards_sheet.py <sheet.jpg> <dir-or-pngs...>       # contact sheet with zone outlines
 ```
 
-- **Output.** 1920×1080, 30 fps, opaque h264, crf 16, limited-range BT.709 `yuv420p`. Length is exactly `round(dur × 30)` frames. The file is `<spec dir>/<id>.mp4`, which matches `graphics/cards/<id>.mp4` in `timeline-schema.md`.
+- **Output.** 1920×1080, opaque h264, limited-range BT.709 `yuv420p`, at the spec's `fps`. `plan_edit.py` sets it to the project fps (25 for HeyGen renders); without it, 30. Length is exactly `round(dur × fps)` frames.
+  - Encoder: `enc.h264("inter")`, which is Intel Quick Sync on the 11 Nov 2026 laptop, or libx264 crf 16 without a hardware encoder.
+  - Chromium draws on the GPU (`enc.CHROME_ARGS`). Set `CARVER_CHROME_GPU=0` to draw on the CPU. The file is `<spec dir>/<id>.mp4`, which matches `graphics/cards/<id>.mp4` in `timeline-schema.md`.
 - **`--episode`.** Renders every `graphics/cards/*.json` whose MP4 is missing or older than the spec. `--force` re-renders all of them.
 - **`--png`.** Also saves a still taken 0.4 s after the last entrance ends. `still_at` in the spec overrides that time.
 - **Zone check.** During every render the page checks its content against the reserved zones (§3). Violations print as `ZONE host box: pin "WASHINGTON" [x,y -> x,y]`. Fix them before delivery, usually by moving the view, changing the pin `side` or shortening the copy.

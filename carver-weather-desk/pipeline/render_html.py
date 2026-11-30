@@ -11,9 +11,14 @@ Options added for the card system (all optional, defaults keep the original beha
   --crf 16           h264 quality for .mp4
   --jpeg             opaque renders: grab frames as JPEG q100 (about 2x faster, final is 4:2:0 h264 anyway)
 Library use: from render_html import render; render("page.html", "out.mp4", dur=6, q="spec=...")
+Chromium draws on the GPU (enc.CHROME_ARGS, ~1.5x faster on Intel Iris Xe, same pixels); .mp4 encodes use enc.h264
+(Intel Quick Sync on the 11 Nov laptop) and fall back to libx264 once if the hardware encoder fails.
 """
 import argparse, pathlib, subprocess, sys
 from playwright.sync_api import sync_playwright
+
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+from enc import CHROME_ARGS, h264, low_priority  # noqa: E402
 
 SEEK_JS = """(t) => {
   for (const a of document.getAnimations()) { a.pause(); a.currentTime = t * 1000; }
@@ -21,12 +26,14 @@ SEEK_JS = """(t) => {
 }"""
 
 
-def _codec(out, transparent, crf):
+def _codec(out, transparent, crf, cpu=False):
     if out.suffix.lower() == ".mov":
         return ["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le"] if transparent else \
                ["-c:v", "prores_ks", "-profile:v", "3", "-pix_fmt", "yuv422p10le"]
     # limited-range BT.709 4:2:0 (JPEG frames decode full-range; without the scale the file is tagged yuvj420p)
-    return ["-vf", "scale=out_range=tv:out_color_matrix=bt709,format=yuv420p", "-c:v", "libx264", "-crf", str(crf), "-preset", "medium",
+    hw = h264("inter")
+    codec = ["-c:v", "libx264", "-crf", str(crf), "-preset", "medium"] if cpu or hw[1] == "libx264" else hw
+    return ["-vf", "scale=out_range=tv:out_color_matrix=bt709,format=yuv420p", *codec,
             "-pix_fmt", "yuv420p", "-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
             "-movflags", "+faststart"]
 
@@ -43,7 +50,7 @@ def render(html, out, w=1920, h=1080, transparent=False, dur=0.0, fps=30, q="", 
         shot["clip"] = {"x": cx, "y": cy, "width": cw, "height": ch}
     use_jpeg = jpeg and not transparent and dur > 0
     with sync_playwright() as p:
-        b = p.chromium.launch()
+        b = p.chromium.launch(args=CHROME_ARGS)
         pg = b.new_page(viewport={"width": w, "height": h}, device_scale_factor=1)
         if log:
             pg.on("console", lambda m: log(f"[page {m.type}] {m.text}"))
@@ -64,27 +71,41 @@ def render(html, out, w=1920, h=1080, transparent=False, dur=0.0, fps=30, q="", 
         else:
             n = round(dur * fps)
             fmt = ["-f", "image2pipe", "-c:v", "mjpeg" if use_jpeg else "png"]
-            cmd = ["ffmpeg", "-v", "error", "-y", "-framerate", str(fps), *fmt, "-i", "-",
-                   *_codec(out, transparent, crf), "-r", str(fps), "-frames:v", str(n), str(out)]
-            ff = subprocess.Popen(cmd, stdin=subprocess.PIPE)
             st_t, st_path = still_too if still_too else (None, None)
             if st_path and st_t is None:   # default still: just after everything has entered
                 st_t = min(dur - 1.0 / fps, (info["end"] or dur * .6) + .4)
             info["still_t"] = st_t
             st_i = None if st_t is None else min(n - 1, max(0, round(st_t * fps)))
-            try:
-                for i in range(n):
-                    pg.evaluate(SEEK_JS, i / fps)
-                    if use_jpeg:
-                        buf = pg.screenshot(type="jpeg", quality=100, **shot)
-                    else:
-                        buf = pg.screenshot(type="png", omit_background=transparent, **shot)
-                    ff.stdin.write(buf)
-                    if i == st_i:
-                        pg.screenshot(path=str(st_path), omit_background=transparent, **shot)
-            finally:
-                ff.stdin.close()
-                rc = ff.wait()
+
+            def frames(cpu):
+                cmd = ["ffmpeg", "-v", "error", "-y", "-framerate", str(fps), *fmt, "-i", "-",
+                       *_codec(out, transparent, crf, cpu), "-r", str(fps), "-frames:v", str(n), str(out)]
+                ff = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+                try:
+                    for i in range(n):
+                        pg.evaluate(SEEK_JS, i / fps)
+                        if use_jpeg:
+                            buf = pg.screenshot(type="jpeg", quality=100, **shot)
+                        else:
+                            buf = pg.screenshot(type="png", omit_background=transparent, **shot)
+                        ff.stdin.write(buf)
+                        if i == st_i:
+                            pg.screenshot(path=str(st_path), omit_background=transparent, **shot)
+                except OSError:                # ffmpeg exited early (broken pipe): its return code says why
+                    pass
+                finally:
+                    try:
+                        ff.stdin.close()
+                    except OSError:
+                        pass
+                    rc = ff.wait()
+                return rc
+
+            rc = frames(cpu=False)
+            if rc != 0 and out.suffix.lower() == ".mp4" and h264()[1] != "libx264":
+                if log:
+                    log(f"[render] hardware encode failed ({rc}) for {out.name}; again on the CPU")
+                rc = frames(cpu=True)
             if rc != 0:
                 raise RuntimeError(f"ffmpeg failed ({rc}) for {out}")
         b.close()
@@ -103,6 +124,7 @@ def main():
     ap.add_argument("--crf", type=int, default=16)
     ap.add_argument("--jpeg", action="store_true", help="opaque animation: JPEG frames (faster)")
     a = ap.parse_args()
+    low_priority()
     clip = tuple(float(v) for v in a.clip.split(",")) if a.clip else None
     if clip and len(clip) != 4:
         sys.exit("--clip needs x,y,w,h")

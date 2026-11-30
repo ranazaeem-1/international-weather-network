@@ -3,14 +3,17 @@
   python prep_host.py <episode_dir>              uses host/glenn_raw.mp4 (the owner's HeyGen export)
   python prep_host.py <episode_dir> --standin    first builds a STAND-IN host/glenn_raw.mp4 for pipeline tests:
                                                  Glenn's studio still + an edge-tts voice reading script/heygen_paste.txt
+  --encode                                       also encode the old pre-cropped copies (host_full/box/box_A-C/end.mp4)
 Outputs (host/):
-  host_meta.json   fps (project fps follows HeyGen: 25 -> 25, 24 -> 24, else 30), duration, crop rects, loudness
-  host_full.mp4    1920x1080 full-frame host (no audio)
-  host_box.mp4     'main' Desk Window crop (host_box.PRESETS: 640x360, head to upper chest, no hands) (no audio)
-  host_box_A/B/C.mp4  the smaller, tighter window looks (608x342 / 576x324 / 544x306)
-  host_end.mp4     896x504 end-screen crop, same framing as main (no hands) (no audio)
+  host_meta.json   fps (project fps follows HeyGen: 25 -> 25, 24 -> 24, else 30), duration, loudness, and the crop boxes
+                   in source pixels: box_rects_src (one per Desk Window look, host_box.PRESETS: head to upper chest, no
+                   hands), end_rect_src (end screen, same no-hands framing as main).
+                   "host_files": "raw" tells plan_edit.py to cut Glenn's items straight from glenn_raw.mp4 with those crops.
   vo.wav           voice: rumble cut, light presence EQ, gentle compression, two-pass loudnorm -16 LUFS / -1.5 dBTP
+  host_full.mp4    only when the HeyGen video is not 16:9 (padded to 1920x1080), or with --encode
 The crop is placed from OpenCV face detection over 7 frames (median face box); fallback = studio-still framing.
+11 Nov 2026: the five pre-cropped copies are no longer encoded by default. CapCut crops the HeyGen file itself (crop
+settings, like IWN's 16:9 clips) and compose.py crops with ffmpeg. That took ~45 min of full CPU per episode before.
 """
 import asyncio, json, statistics, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
@@ -18,7 +21,7 @@ from pathlib import Path
 
 CWD = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).parent))
-from enc import h264
+from enc import h264, low_priority, run, workers
 from host_box import PRESETS
 YUNET = Path(__file__).parent / "models/face_detection_yunet_2023mar.onnx"
 YUNET_URL = "https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx"
@@ -115,6 +118,7 @@ def vo(raw, out):
 
 
 def main():
+    low_priority()
     ep = Path(sys.argv[1]).resolve(); (ep / "host").mkdir(exist_ok=True)
     if "--standin" in sys.argv:
         standin(ep)
@@ -122,19 +126,29 @@ def main():
     info = probe(raw)
     fps = 25 if abs(info["fps"] - 25) < .5 else 24 if abs(info["fps"] - 24) < .5 else 30
     R = face_rects(raw, info); end = R["end"]
+    legacy = "--encode" in sys.argv
+    wide = abs(info["w"] / info["h"] - 16 / 9) < 0.01             # HeyGen's 16:9 render can be used as the full frame as is
     enc = ["-an", *h264("inter"), "-pix_fmt", "yuv420p", "-g", str(fps * 2)]
-    full_vf = f"scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=0x050C1A,fps={fps}"
-    crop = lambda r, w, h: f"crop={r[2]}:{r[3]}:{r[0]}:{r[1]},scale={w}:{h}:flags=lanczos,unsharp=5:5:0.4,fps={fps}"
-    jobs = [["ffmpeg", "-v", "error", "-y", "-i", raw, "-vf", full_vf, *enc, ep / "host/host_full.mp4"],
-            ["ffmpeg", "-v", "error", "-y", "-i", raw, "-vf", crop(end, 896, 504), *enc, ep / "host/host_end.mp4"]]
-    for k, p in PRESETS.items():
-        out = ep / ("host/host_box.mp4" if k == "main" else f"host/host_box_{k}.mp4")
-        jobs.append(["ffmpeg", "-v", "error", "-y", "-i", raw, "-vf", crop(R["box"][k], p["w"], p["h"]), *enc, out])
-    with ThreadPoolExecutor(6) as ex:
-        futs = [ex.submit(sh, j) for j in jobs] + [ex.submit(vo, raw, ep / "host/vo.wav")]
+    full_vf = f"scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=0x050C1A,setsar=1,fps={fps}"
+    # setsar=1: scaling e.g. a 1370x770 crop to 640x360 leaves SAR 1233:1232, and CapCut 9.7 draws such a clip as a thin
+    # full-width line (empty Desk Window, owner 12 Nov 2026). Square pixels are what every working layer has.
+    crop = lambda r, w, h: f"crop={r[2]}:{r[3]}:{r[0]}:{r[1]},scale={w}:{h}:flags=lanczos,unsharp=5:5:0.4,setsar=1,fps={fps}"
+    jobs = []
+    if legacy or not wide:
+        jobs.append(["ffmpeg", "-v", "error", "-y", "-i", raw, "-vf", full_vf, *enc, ep / "host/host_full.mp4"])
+    if legacy:
+        jobs.append(["ffmpeg", "-v", "error", "-y", "-i", raw, "-vf", crop(end, 896, 504), *enc, ep / "host/host_end.mp4"])
+        for k, p in PRESETS.items():
+            out = ep / ("host/host_box.mp4" if k == "main" else f"host/host_box_{k}.mp4")
+            jobs.append(["ffmpeg", "-v", "error", "-y", "-i", raw, "-vf", crop(R["box"][k], p["w"], p["h"]), *enc, out])
+    with ThreadPoolExecutor(workers("video")) as ex:
+        done = lambda p: "--force" not in sys.argv and p.exists() and p.stat().st_size > 0 and p.stat().st_mtime > raw.stat().st_mtime
+        futs = [ex.submit(run, j, True) for j in jobs if not done(j[-1])] + [ex.submit(vo, raw, ep / "host/vo.wav")]
         lufs_in = [f.result() for f in futs][-1]
     meta = {"raw": "host/glenn_raw.mp4", "raw_w": info["w"], "raw_h": info["h"], "raw_fps": info["fps"], "fps": fps,
             "dur": probe_audio(ep / "host/vo.wav"), "box_rect_src": R["box"]["main"], "box_rects_src": R["box"], "end_rect_src": end, "face": R["face"],
+            "host_files": "encoded" if legacy else "raw",
+            "full_src": "host/glenn_raw.mp4" if wide and not legacy else "host/host_full.mp4",
             "vo_input_lufs": lufs_in, "standin": (ep / "host/_standin_voice.mp3").exists()}
     (ep / "host/host_meta.json").write_text(json.dumps(meta, indent=2))
     print(json.dumps(meta, indent=2))

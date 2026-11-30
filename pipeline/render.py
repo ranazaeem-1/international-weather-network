@@ -227,7 +227,7 @@ class Pool:
 
     def _pick(self, prefs, sound):
         prefs = [c for c, a in self.archive.items() if self.chapter in a["chapters"] and not self.shown.get(c)] + list(prefs)
-        ok = lambda c: c != self.last and (c not in self.reserve or self.chapter in self.reserve[c]) and (not sound or c not in MUTED) and self._range(c)[1] - self._range(c)[0] >= self.min_shot
+        ok = lambda c: c != self.last and (c not in self.reserve or self.chapter in self.reserve[c]) and (not sound or c not in MUTED) and (sound or c not in getattr(self, "break_only", ())) and self._range(c)[1] - self._range(c)[0] >= self.min_shot
         long_enough = min(self.want, self.max_shot - 2) - 0.05
         # clips the user asked for (EDL "must"): place each one at least once, trimming if it doesn't fit exactly
         must = [c for c in prefs + self.order if c in self.must and not self.shown.get(c) and ok(c) and self._avail(c) >= self.min_shot]
@@ -357,6 +357,7 @@ def _plan_all():
             if len(s) > 3:
                 crops[s[0]] = s[3]
     pool = Pool(EDL["pool"], EDL.get("max_uses", 2), set(EDL.get("important", [])), max_shot=EDL.get("max_shot", 13.0))
+    pool.break_only = set(EDL.get("break_only", []))   # clips allowed only in sound breaks (e.g. a clip whose point is its sound)
     _PLANS = {}
     for ch in EDL["chapters"]:
         pool.chapter = ch["id"]

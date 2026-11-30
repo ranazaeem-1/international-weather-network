@@ -13,6 +13,9 @@ import json, os, shutil, subprocess, sys, tempfile
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).parent))
+from enc import CHROME_ARGS, low_priority, workers  # noqa: E402  (Chromium draws on the GPU: ~1.5x faster frames)
+
 CWD = Path(__file__).resolve().parents[1]
 SEEK = "(t) => { for (const a of document.getAnimations()) { a.pause(); a.currentTime = t * 1000; } if (window.seek) window.seek(t); }"
 
@@ -45,7 +48,7 @@ def _render(job):
         shot["clip"] = {"x": clip[0], "y": clip[1], "width": clip[2], "height": clip[3]}
     out.parent.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as p:
-        b = p.chromium.launch()
+        b = p.chromium.launch(args=CHROME_ARGS)
         pg = b.new_page(viewport={"width": 1920, "height": 1080}, device_scale_factor=1)
         pg.add_init_script("window.DATA = " + json.dumps(job.get("data", {})) + ";")
         pg.goto(html.as_uri()); pg.wait_for_load_state("networkidle"); pg.evaluate("document.fonts.ready")
@@ -86,8 +89,9 @@ def render_jobs(jobs, workers=4):
 
 
 if __name__ == "__main__":
+    low_priority()
     a = sys.argv[1:]
-    w = int(a[a.index("--workers") + 1]) if "--workers" in a else 4
+    w = int(a[a.index("--workers") + 1]) if "--workers" in a else workers("browser")
     jobs = json.loads(Path(a[0]).read_text(encoding="utf-8"))
     for o in render_jobs(jobs, w):
         print(o)

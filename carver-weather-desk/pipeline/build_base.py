@@ -1,19 +1,20 @@
 """Pre-render the base footage shots listed in edit/jobs.json -> edit/base/bNNN.mp4 (exact frame counts).
 
-  python build_base.py <episode_dir> [--workers 4] [--force]
+  python build_base.py <episode_dir> [--workers N] [--force]     (default N: physical cores - 1, enc.workers)
 
 Framing per shot ("mode" from plan_edit.py, override per clip in clips/framing.json):
   cover     16:9-ish footage: scale to cover 1920x1080, centre crop (or "focus": 0..1 horizontal position)
   blurfill  vertical / square phone video: the sharp picture centred over a blurred, darkened, navy-tinted copy
   "crop": [x, y, w, h] as fractions of the source, applied first (removes logos, burned captions, clocks)
 Audio: the clip's own sound, unattenuated (the timeline sets the level), 48 kHz stereo AAC; silent sources get silence.
+Video: enc.h264("inter") (Intel Quick Sync on the 11 Nov laptop, libx264 retry if it fails), below normal priority.
 """
 import json, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from enc import h264
+from enc import h264, low_priority, run, workers
 
 ENC = h264("inter") + ["-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
 
@@ -47,7 +48,7 @@ def one(ep, j, over, force):
     cmd += ["-filter_complex", vf(mode, fps, o.get("crop"), o.get("focus", 0.5)), "-map", "[v]", "-map", "0:a:0" if aud else "1:a",
             "-frames:v", str(n), "-r", str(fps), *ENC, "-af", "aresample=48000,aformat=channel_layouts=stereo",
             "-c:a", "aac", "-b:a", "192k", "-t", f"{n / fps:.4f}", "-movflags", "+faststart", str(out)]
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    r = run(cmd)
     if r.returncode:
         raise RuntimeError(f"{j['id']} {j['clip']}: {r.stderr[-500:]}")
     return f"{j['id']} {j['clip']} {mode:<8} in {j['in']:6.2f} dur {j['dur']:5.2f}"
@@ -55,7 +56,8 @@ def one(ep, j, over, force):
 
 def main():
     ep = Path(sys.argv[1]).resolve()
-    w = int(sys.argv[sys.argv.index("--workers") + 1]) if "--workers" in sys.argv else 4
+    low_priority()
+    w = int(sys.argv[sys.argv.index("--workers") + 1]) if "--workers" in sys.argv else workers("video")
     jobs = json.loads((ep / "edit/jobs.json").read_text(encoding="utf-8"))["base"]
     fj = ep / "clips/framing.json"; over = json.loads(fj.read_text(encoding="utf-8")) if fj.exists() else {}
     with ThreadPoolExecutor(w) as ex:

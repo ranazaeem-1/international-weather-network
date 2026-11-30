@@ -129,7 +129,7 @@ def _runs(st):
     return out
 
 
-def schedule(runs, fps, starts=(), forced=(), busy=(), cards=(), seed=0):
+def schedule(runs, fps, starts=(), forced=(), busy=(), cards=(), seed=0, fx_sequence=FX_SEQ):
     """Plan the window's appearances.
     runs    [(a, b)] output-time spans where the layout is 'box' (window allowed)
     starts  section start times (window ON for FIRST_ON s)
@@ -201,5 +201,5 @@ def schedule(runs, fps, starts=(), forced=(), busy=(), cards=(), seed=0):
                     break
         p["preset"], p["pos"] = style; prev = style
     for n, p in enumerate(pieces):                            # transitions rotate through FX_SEQ (in and out share one)
-        p["fx"] = FX_SEQ[n % len(FX_SEQ)]
+        p["fx"] = fx_sequence[n % len(fx_sequence)]
     return pieces

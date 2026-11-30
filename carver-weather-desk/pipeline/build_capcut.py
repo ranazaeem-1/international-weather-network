@@ -24,6 +24,10 @@ Placement (x, y, w, h in canvas pixels, top-left origin) -> CapCut clip settings
   A source rendered at exactly w x h gets one uniform scale, 1/f (536x302 host box: 0.2796). A still drawn into a
   rectangle with a different aspect gets scale_x != scale_y, and its uniform-scale lock is turned off.
 
+Crop (11 Nov 2026): an item with "crop": [x, y, w, h] (source pixels) gets its own material of the same file with
+  CapCut crop settings (corner fractions, as IWN's 16:9 clips use since 21 Oct). CapCut fits the cropped area like a
+  material of that size, so placement() uses the crop's w x h. This is how Glenn's Desk Window looks and end-screen frame
+  are cut straight from host/glenn_raw.mp4 instead of from pre-encoded copies.
 Alpha: ProRes 4444 .mov files are plain VideoMaterials, as with IWN's intro.mov. CapCut keeps their alpha.
 Volume: each video item gets the timeline volume (default 0 = mute). Stills keep CapCut's default, because they
 have no audio. Opacity: ClipSettings.alpha.
@@ -128,6 +132,11 @@ def main():
     if not tl_path.exists():
         raise SystemExit(f"timeline not found: {tl_path}")
     tl = json.loads(tl_path.read_text(encoding="utf-8"))
+    if "design_number" in tl:
+        subscribe = [item for track in tl["tracks"] if track["name"] == "cta"
+                     for item in track["items"] if Path(item["src"]).stem.startswith("cta_subscribe_")]
+        if len(subscribe) != 1 or subscribe[0]["start"] + subscribe[0]["dur"] >= 180:
+            raise SystemExit("Place one subscribe card with Glenn's spoken ask and finish it before 3:00 on the final edit.")
     if tl.get("version", 1) != 1:
         print(f"note: timeline version {tl.get('version')} (this builder knows version 1)")
     W, H = int(tl.get("w", 1920)), int(tl.get("h", 1080))
@@ -160,12 +169,26 @@ def main():
 
     warnings, notes = [], []
     vmats, amats, has_audio = {}, {}, {}
+    bake_windows(tl, resolve, ep)
+    cut_host_items(tl, resolve, ep)
 
-    def vmat(p):
-        if p not in vmats:
-            vmats[p] = cc.VideoMaterial(str(p))
-            has_audio[p] = vmats[p].material_type == "video" and bool(pymediainfo.MediaInfo.parse(str(p)).audio_tracks)
-        return vmats[p]
+    def vmat(p, crop=None):
+        key = (p, tuple(crop) if crop else None)
+        if key not in vmats:
+            cs = cc.CropSettings()
+            if crop:
+                full = vmats.get((p, None)) or cc.VideoMaterial(str(p))
+                sw, sh = full.width, full.height
+                x, y, w, h = (float(v) for v in crop)
+                if w <= 0 or h <= 0 or x < 0 or y < 0 or x + w > sw + 0.5 or y + h > sh + 0.5:
+                    raise SystemExit(f"{p.name}: crop {crop} is outside the {sw}x{sh} frame")
+                l, t, r, b = x / sw, y / sh, min(1.0, (x + w) / sw), min(1.0, (y + h) / sh)
+                cs = cc.CropSettings(upper_left_x=l, upper_left_y=t, upper_right_x=r, upper_right_y=t,
+                                     lower_left_x=l, lower_left_y=b, lower_right_x=r, lower_right_y=b)
+            vmats[key] = cc.VideoMaterial(str(p), crop_settings=cs)
+            if p not in has_audio:
+                has_audio[p] = vmats[key].material_type == "video" and bool(pymediainfo.MediaInfo.parse(str(p)).audio_tracks)
+        return vmats[key]
 
     def amat(p):
         if p not in amats:
@@ -249,7 +272,8 @@ def main():
             p = resolve(it["src"])
             if p is None:
                 continue
-            m = vmat(p)
+            crop = it.get("crop")
+            m = vmat(p, crop)
             still = m.material_type == "photo"
             tt = times(it, m.duration, still, where)
             if tt is None:
@@ -258,7 +282,8 @@ def main():
             start, dur, tin = tt
             x, y = float(it.get("x", 0)), float(it.get("y", 0))
             w, h = float(it.get("w", W)), float(it.get("h", H))
-            sx, sy, tx, ty = placement(x, y, w, h, m.width, m.height, W, H)
+            mw, mh = (float(crop[2]), float(crop[3])) if crop else (m.width, m.height)     # CapCut fits the cropped area
+            sx, sy, tx, ty = placement(x, y, w, h, mw, mh, W, H)
             vol = 1.0 if still else float(it.get("volume", 0.0))
             seg = cc.VideoSegment(m, cc.Timerange(start, dur), source_timerange=cc.Timerange(tin, dur), volume=vol,
                                   clip_settings=cc.ClipSettings(alpha=float(it.get("opacity", 1.0)), scale_x=sx,
@@ -362,8 +387,124 @@ def main():
             print(f"  {tc(float(mk['t']))}  {mk.get('label', '')}")
     for n in notes:
         print(f"note: {n}")
+    # Non-square pixels: CapCut 9.7 shows such a video as a thin full-width line (empty Desk Window, 12 Nov 2026).
+    bad_sar = set()
+    for m in d_json.get("materials", {}).get("videos", []) if (d_json := _read_json(draft_dir / "draft_content.json")) else []:
+        p = m.get("path", "")
+        if m.get("type") == "video" and p.lower().endswith(".mp4") and p not in bad_sar:
+            try:
+                tr = [t for t in pymediainfo.MediaInfo.parse(p).tracks if t.track_type == "Video"]
+                par = float(tr[0].pixel_aspect_ratio or 1) if tr else 1.0
+            except Exception:
+                continue
+            if abs(par - 1) > 1e-6:
+                bad_sar.add(p)
+    for p in sorted(bad_sar):
+        warnings.append(f"non-square pixels in {Path(p).name}: CapCut 9.7 draws it as a thin line. Fix: "
+                        f"ffmpeg -i IN -c copy -aspect 16:9 -bsf:v h264_metadata=sample_aspect_ratio=1/1 OUT")
     for w in warnings:
         print(f"WARNING: {w}")
+
+
+def bake_windows(tl, resolve, ep):
+    """Pre-render each Desk Window appearance (Glenn + its chrome PNG + fade) as ONE transparent ProRes 4444 .mov.
+
+    CapCut 9.7 (owner, 12 Nov 2026) kept showing the chrome empty, or Glenn jumping between two boxes, however the
+    separate host_box layer was made (CapCut crops, pre-cut copies, square pixels, per-item clips). ProRes alpha
+    overlays (straps, CTAs, wipes) always render right there, so the window becomes one of those: no host_box layer,
+    no keyframes. Slides/rises become a 0.3 s fade. Set CARVER_SPLIT_WINDOW=1 to get the old separate layers."""
+    if os.environ.get("CARVER_SPLIT_WINDOW") == "1":
+        return
+    from concurrent.futures import ThreadPoolExecutor
+    from enc import run, workers
+    T = {t.get("name"): t for t in tl.get("tracks", [])}
+    hb, ch = T.get("host_box"), T.get("chrome")
+    if not hb or not ch:
+        return
+    out_dir = ep / "edit" / "windows"
+    jobs, keep_host, n = [], [], 0
+    for h in hb.get("items", []):
+        c = next((c for c in ch.get("items", []) if abs(float(c["start"]) - float(h["start"])) < 0.01
+                  and str(c["src"]).lower().endswith(".png")), None)
+        hsrc = resolve(h["src"])
+        csrc = resolve(c["src"]) if c else None
+        if not c or hsrc is None or csrc is None or hsrc.suffix.lower() == ".png":
+            keep_host.append(h)                                  # end screen etc.: left as it was
+            continue
+        dur, t_in = float(h["dur"]), float(h.get("in", 0))
+        animated = any(k in h for k in ("kf_x", "kf_y", "alpha_in", "alpha_out"))
+        fi = float(h.get("alpha_in", 0.3 if animated else 0))
+        fo = float(h.get("alpha_out", 0.3 if animated else 0))
+        cw, chh = int(c["w"]), int(c["h"])
+        ox, oy = int(h["x"]) - int(c["x"]), int(h["y"]) - int(c["y"])
+        fps = tl.get("fps", 25)
+        out = out_dir / f"win_{int(round(float(h['start']) * 1000)):07d}_{int(round(dur * 1000)):06d}_{hsrc.stem}.mov"
+        fades = []
+        if fi > 0:
+            fades.append(f"fade=t=in:st=0:d={fi}:alpha=1")
+        if fo > 0:
+            fades.append(f"fade=t=out:st={max(0.0, dur - fo):.3f}:d={fo}:alpha=1")
+        fc = (f"color=c=black@0.0:s={cw}x{chh}:r={fps}:d={dur:.3f},format=yuva444p[bg];"
+              f"[1:v]scale={int(h['w'])}:{int(h['h'])}:flags=lanczos,setsar=1,format=yuva444p[g];"
+              f"[bg][g]overlay={ox}:{oy}:eof_action=repeat[t];[0:v]format=yuva444p[c];"
+              f"[t][c]overlay=0:0:shortest=1,setsar=1" + ("," + ",".join(fades) if fades else "") + "[w]")
+        if not (out.exists() and out.stat().st_size > 0 and out.stat().st_mtime > max(hsrc.stat().st_mtime, csrc.stat().st_mtime)):
+            jobs.append(["ffmpeg", "-v", "error", "-y", "-loop", "1", "-framerate", str(fps), "-t", f"{dur:.3f}", "-i", str(csrc),
+                         "-ss", f"{t_in:.3f}", "-t", f"{dur + 0.2:.3f}", "-i", str(hsrc), "-filter_complex", fc, "-map", "[w]",
+                         "-t", f"{dur:.3f}", "-an", "-c:v", "prores_ks", "-profile:v", "4", "-pix_fmt", "yuva444p10le",
+                         "-alpha_bits", "8", "-qscale:v", "9", "-vendor", "apl0", str(out)])
+        c["src"], c["in"] = str(out), 0.0
+        for k in ("kf_x", "kf_y", "alpha_in", "alpha_out"):
+            c.pop(k, None)
+        n += 1
+    hb["items"] = keep_host
+    if jobs:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        with ThreadPoolExecutor(max(1, workers("video"))) as ex:
+            for r in ex.map(run, jobs):
+                if getattr(r, "returncode", 0):
+                    raise SystemExit(f"window bake failed: {getattr(r, 'stderr', '')[-400:]}")
+    print(f"desk window: {n} appearance(s) baked as Glenn+chrome .mov ({len(jobs)} rendered), {len(keep_host)} host item(s) kept")
+
+
+def cut_host_items(tl, resolve, ep):
+    """Give every item on a host_* track its own clip that starts at 0 (edit/host_cuts/), like the base shots.
+
+    CapCut 9.7 (owner, 12 Nov 2026): Glenn's window items that started minutes into the 10-minute host file came out
+    empty, while keyframed items starting at 0 of their file (chrome stills, base shots) were fine. Keyframe times seem
+    to be read against the source clock there, so a fade or slide left Glenn invisible or off screen for the whole item.
+    One short clip per item, in point 0, removes that dependency (and any shared-material effect)."""
+    from concurrent.futures import ThreadPoolExecutor
+    from enc import h264, run, workers
+    jobs = []
+    out_dir = ep / "edit" / "host_cuts"
+    for tr in tl.get("tracks", []):
+        if not str(tr.get("name", "")).startswith("host"):
+            continue
+        for it in tr.get("items", []):
+            src = resolve(it["src"])
+            if src is None or src.suffix.lower() not in (".mp4", ".mov") or float(it.get("in", 0)) < 0.005:
+                continue
+            t_in, dur = float(it["in"]), float(it["dur"])
+            out = out_dir / f"{src.stem}_{int(round(t_in * 1000)):07d}_{int(round(dur * 1000)):06d}.mp4"
+            if not (out.exists() and out.stat().st_size > 0 and out.stat().st_mtime > src.stat().st_mtime):
+                jobs.append(["ffmpeg", "-v", "error", "-y", "-ss", f"{t_in:.3f}", "-i", str(src), "-t", f"{dur + 0.2:.3f}",
+                             "-vf", "setsar=1", "-an", *h264("inter"), "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out)])
+            it["src"], it["in"] = str(out), 0.0
+    if jobs:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        with ThreadPoolExecutor(workers("video")) as ex:
+            for r in ex.map(lambda j: run(j), jobs):
+                if getattr(r, "returncode", 0):
+                    raise SystemExit(f"host cut failed: {getattr(r, 'stderr', '')[-400:]}")
+    print(f"host items: {len(jobs)} clip(s) cut to edit/host_cuts (every host item now starts at 0 of its own file)")
+
+
+def _read_json(p):
+    try:
+        return json.loads(Path(p).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
 
 
 if __name__ == "__main__":

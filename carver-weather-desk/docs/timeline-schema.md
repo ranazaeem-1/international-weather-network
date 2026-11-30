@@ -94,6 +94,9 @@ Notes on the fields:
 - `start` and `dur` are timeline seconds. `in` is the source in-point in seconds; stills ignore it.
 - `x, y, w, h` is the placement rectangle in canvas pixels, top-left origin. The default is the full frame.
   - Sources are pre-rendered at exactly `w × h`, so no resampling is needed. Stills may differ; they are scaled to the rectangle.
+- `crop` (optional, 11 Nov 2026) is `[x, y, w, h]` in source pixels. Only that part of the source is shown, scaled into the placement rectangle.
+  - CapCut: crop settings on the clip (`build_capcut.py`). The MP4: an ffmpeg crop before the scale (`compose.py`).
+  - Glenn's Desk Window looks and the end-screen frame use it, so they are cut straight from `host/glenn_raw.mp4`.
 - `volume` is the item's own audio. The default is 0 (muted). Base footage uses about 0.07 under the voice and 1.0 in nat-sound breaks. `fade_in` / `fade_out` are audio fades in seconds.
 
 **Audio item:**
@@ -103,6 +106,7 @@ Notes on the fields:
 ```
 
 **Conventions:**
-- `host_box` items are cut from `host/host_box.mp4`, the HeyGen video pre-cropped to 536×302 and placed at x 1344, y 38. `host_full` items are cut from `host/host_full.mp4` (1920×1080).
+- `host_box` items are cut from `host/glenn_raw.mp4` with a `crop` box per window look (`host_meta.json` → `box_rects_src`, `end_rect_src`) and placed at the look's rectangle (`host_box.rect`). `host_full` items use `host/glenn_raw.mp4` as is (`full_src`; a padded `host_full.mp4` only when the HeyGen video is not 16:9).
+  - Episodes prepped before 11 Nov 2026 have no `"host_files": "raw"` in `host_meta.json`. They keep the pre-encoded `host/host_box*.mp4`, `host_end.mp4` and `host_full.mp4`.
 - Both share the HeyGen clock: `in` = HeyGen time.
 - `vo` items use the same `in` values as the host video items, so lips and voice stay in sync.

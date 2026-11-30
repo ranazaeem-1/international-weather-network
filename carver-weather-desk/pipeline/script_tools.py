@@ -25,6 +25,7 @@ import sys
 import unicodedata
 
 import yaml
+from designs import episode_design
 
 PART_LIMIT = 4500
 MAX_RUNTIME = 720.0             # s: owner's cap for the whole finished video
@@ -384,6 +385,11 @@ def lint(ep, demo):
         return rep, None
 
     # front matter
+    if "design_number" in fm:
+        try:
+            episode_design(fm["design_number"])
+        except ValueError as exc:
+            rep.err("front matter", str(exc))
     for k in ("episode", "as_of", "ticker_updated", "target_words", "carver_wpm", "cta_copy"):
         if k not in fm:
             rep.err("front matter", f"missing '{k}'")
@@ -594,6 +600,8 @@ def lint(ep, demo):
             if r:
                 cta_times.append((est(sid, r[0]), c["kind"], sid))
                 floor = NAME_LINE_WINDOW[0] if c["kind"] in CTA_EARLY_OK else CTA_EARLIEST
+                if "design_number" in fm and c["kind"] == "subscribe":
+                    floor = 0  # The installed edit clock includes field breaks before this line.
                 if c["kind"] not in CTA_NO_CARD and est(sid, r[0]) < floor:
                     rep.soft(sid, f"position: {c['kind']} CTA at about {mmss(est(sid, r[0]))} (nothing before {mmss(floor)})")
 
@@ -704,6 +712,8 @@ def sections_json(model):
     fm = model["fm"]
     out = {"episode": fm.get("episode"), "as_of": fm.get("as_of"), "ticker_updated": fm.get("ticker_updated"),
            "cta_copy": fm.get("cta_copy") or {}, "sections": []}
+    if "design_number" in fm:
+        out["design_number"] = fm["design_number"]
     for s in model["secs"]:
         out["sections"].append({k: s[k] for k in ("id", "title", "layout", "strap", "ticker", "visual", "cta",
                                                  "natsound_after", "pause", "cue", "spoken", "words")})

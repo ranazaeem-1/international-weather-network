@@ -1,6 +1,6 @@
 """Align the script to Glenn's HeyGen audio (faster-whisper word timestamps + sequence matching).
 
-  python align_host.py <episode_dir> [--model medium.en]
+  python align_host.py <episode_dir> [--model NAME]   (default medium.en: beam 5 on an NVIDIA GPU, greedy on the CPU)
 Reads script/sections.json and host/vo.wav. Writes edit/align.json:
   sections: {S01: {start, end}}          host-clock seconds (HeyGen time)
   anchors:  {S03: {"<anchor words>": t}} first time each anchor phrase is spoken inside its section
@@ -8,7 +8,7 @@ Reads script/sections.json and host/vo.wav. Writes edit/align.json:
   match:    share of script tokens matched to the transcript (expect > 0.9; low values mean HeyGen skipped/changed text)
 Every section start is the first spoken word of that section (minus a small lead), so cuts land on breaths.
 """
-import json, re, sys, difflib
+import json, os, re, sys, difflib
 from pathlib import Path
 from num2words import num2words
 
@@ -59,18 +59,41 @@ def _cuda_dlls():
             os.environ["PATH"] = d + os.pathsep + os.environ.get("PATH", "")
 
 
-def transcribe(wav, model_name):
+# 11 Nov 2026 test on the Arizona voice (9:28): small.en missed sentence starts by up to 0.65 s (cards land on those
+# words); medium.en greedy matched medium.en beam 5 (median 0.02 s apart) in 4 min instead of 13.
+GPU_MODEL, CPU_MODEL = "medium.en", "medium.en"
+
+
+def _cuda_ok():
+    try:
+        import ctranslate2
+        return ctranslate2.get_cuda_device_count() > 0
+    except Exception:
+        return False
+
+
+def transcribe(wav, model_name=None):
+    """Word timestamps of the voice. NVIDIA GPU: medium.en, beam 5. CPU (11 Nov 2026 laptop, no NVIDIA): medium.en int8,
+    greedy (beam 1), about 3x faster than beam 5 with the same word times (~13 min -> ~4 min for 9:30 of voice). The
+    script is known, so the matcher only needs the words' times, not a perfect transcript. --model overrides both."""
     _cuda_dlls()
     from faster_whisper import WhisperModel
-    try:
-        m = WhisperModel(model_name, device="cuda", compute_type="float16")
-        segs, _ = m.transcribe(str(wav), language="en", word_timestamps=True, beam_size=5, condition_on_previous_text=False, vad_filter=False)
-        segs = list(segs)
-    except Exception as e:                                         # no CUDA runtime -> CPU
-        print("CUDA whisper unavailable, CPU fallback:", str(e)[:120])
-        m = WhisperModel(model_name, device="cpu", compute_type="int8")
-        segs, _ = m.transcribe(str(wav), language="en", word_timestamps=True, beam_size=5, condition_on_previous_text=False, vad_filter=False)
-        segs = list(segs)
+    opts = dict(language="en", word_timestamps=True, condition_on_previous_text=False, vad_filter=False)
+    segs = None
+    if _cuda_ok():
+        try:
+            name = model_name or GPU_MODEL
+            m = WhisperModel(name, device="cuda", compute_type="float16")
+            segs = list(m.transcribe(str(wav), beam_size=5, **opts)[0])
+        except Exception as e:                                     # CUDA runtime/driver problem -> CPU
+            print("CUDA whisper failed, CPU fallback:", str(e)[:120])
+    else:
+        print("no NVIDIA GPU: speech sync on the CPU")
+    if segs is None:
+        name = model_name or CPU_MODEL
+        m = WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=max(1, (os.cpu_count() or 4) // 2))
+        segs = list(m.transcribe(str(wav), beam_size=1, **opts)[0])
+    transcribe.used = name
     toks = []                                                      # [token, start, end] (number words share their span)
     for s in segs:
         for w in s.words:
@@ -82,8 +105,10 @@ def transcribe(wav, model_name):
 
 
 def main():
+    from enc import low_priority
+    low_priority()
     ep = Path(sys.argv[1]).resolve()
-    model = sys.argv[sys.argv.index("--model") + 1] if "--model" in sys.argv else "medium.en"
+    model = sys.argv[sys.argv.index("--model") + 1] if "--model" in sys.argv else None
     S = json.loads((ep / "script/sections.json").read_text(encoding="utf-8"))
     secs = S["sections"]
     stoks, owner = [], []                                          # script tokens and their section index
@@ -139,7 +164,7 @@ def main():
     for a, b in zip(ids, ids[1:]):
         sec_out[a]["end"] = sec_out[b]["start"]
     sec_out[ids[-1]]["end"] = round(vo_end + 0.35, 3)
-    out = {"vo_end": round(vo_end, 3), "match": round(matched / len(stoks), 4), "model": model,
+    out = {"vo_end": round(vo_end, 3), "match": round(matched / len(stoks), 4), "model": transcribe.used,
            "sections": sec_out, "anchors": anchors,
            "tokens": [[stoks[i], round(times[i], 3), tmap[i] is not None] for i in range(len(stoks))]}
     (ep / "edit").mkdir(exist_ok=True)

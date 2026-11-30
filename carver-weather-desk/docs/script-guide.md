@@ -1,5 +1,7 @@
 # Carver Weather Desk: script guide
 
+At intake, select the next episode design in `workflow.md`. Use its opening, visual treatment and payoff when writing the twelve sections. The spoken subscribe line and its card must both finish before 3:00 on the edited timeline.
+
 For the editor-agent who writes every Carver script. Host: **Glenn Carver** (HeyGen avatar). The HeyGen voice reading the script is the final voiceover: one continuous HeyGen render per episode. English only. US events for now.
 
 Written 4 November 2026 from: 7 transcripts of The Mercer Report (@WaltMercerReport), IWN's `worflow.md` (§0, §7, §8), `research-gwn-script-structure-2026-10-18.md`, and the two newest IWN narration scripts (`2026-10-29-sakurajima-eruption`, `2026-10-29-southern-thailand-floods`). The Etna and MN/WI tornado episode folders are no longer in `international-weather-network/episodes/`, so they were not read.
@@ -184,7 +186,7 @@ Each option has a slot tied to the story's next milestone. That makes it better 
 | S07 | **Re-anchor + payoff of loop A** | 6:12–7:17 | 150–175 | box+map or box+footage | The first sentence re-anchors: "If you're just joining me: [where], [what], [latest number], as of [time]." Then "Now, the [thing] I told you about at the start." Pay it with a real number, a mechanism and a consequence, by ~60% of the runtime. ★ Mid-roll ad slot after this section. |
 | S08 | **What's next: timeline by impact window** | 7:17–8:43 | 200–230 | box+map → box+card | Group by **window, not city**: "If you're in [area], your window is [day], [time] to [time]." ≤ 3 cities per sentence, with the full city list on the timeline card. Give each window's threat and confidence. **Share-to-one-person beat** (§6 beat 4) as the last sentence. |
 | S09 | **What to do** | 8:43–9:35 | 120–140 | box+card | 4–5 numbered actions, each tied to **this** event's timing or place and with a consequence. Pay loop B here if it wasn't paid in S08. |
-| S10 | **Certain vs. uncertain** | 9:35–10:15 | 90–110 | **full-host** (opening 15–25 s) → box+card | **Full-host moment 2.** "Let me be straight with you about what's certain and what isn't." 2 certain points, 2 uncertain ones, **what would change the picture**, and **when the next official update comes** (office + time). Last sentences: the **subscribe-for-the-answer beat** (§6 beat 5). |
+| S10 | **Certain vs. uncertain** | 9:35–10:15 | 90–110 | **full-host** (opening 15–25 s) → box+card | **Full-host moment 2.** "Let me be straight with you about what's certain and what isn't." 2 certain points, 2 uncertain ones, **what would change the picture**, and **when the next official update comes** (office + time). Revisit the specific question Glenn raised in his early subscribe line. |
 | S11 | **Bottom line** | 10:15–10:38 | 50–65 | box+footage | One-sentence summary, a callback to the hook number, and the next milestone with day and time. |
 | S12 | **Question of the day + watch next + sign-off** | 10:38–10:58 | 40–55 | box+footage → **end screen** on the watch-next line | **Question of the day** (§6 beat 6) + the **watch-next line** (`cta: endscreen @ "…"`, §6) + "follow your local National Weather Service office" + sign-off (§2.4). The planner starts the end screen on the watch-next line, and Glenn talks through it. |
 
@@ -470,7 +472,7 @@ python pipeline/script_tools.py build episodes/<episode> --demo     # test scrip
 | Forbidden characters in spoken text: `[0-9[](){}/\&%$#@*_~+=<>\|^"“”…—–;:!]` | Section word counts vs the §3 template ±15% (ranges scale with `target_words`) | Card mp4 not rendered yet |
 | Abbreviations (mph, a.m., St., Hwy…) and ALL-CAPS words not in the glossary (NOAA, FEMA, TV allowed) | Section count ≠ 14 | Banned phrases (§2.5), "Here's the part" > 2 |
 | Sentence > 28 words | Name line outside 0:35–0:55 | Average sentence > 16 words |
-| Total words outside `target_words` ±5% | Any CTA before 2:00 (a `report` CTA: before the name-line window) | Nat-sound outside 6–12 s, more than 4 breaks |
+| Total words outside `target_words` ±5% | Other CTA before 2:00 (check `report` against the name-line window and `subscribe` on the edited clock) | Nat-sound outside 6–12 s, more than 4 breaks |
 | Estimated video > 12:00 | Full-host before 2:30 | More than 8 pauses, pause words that occur twice |
 | Cue not unique anywhere in the script, or starting with a number word | | Missing `facts:` (unless `sample: true`) |
 | Any `@`/`after` anchor not in the section's spoken text, or anchors out of order | | Missing name line |
@@ -516,7 +518,7 @@ Each beat has a `cta:` kind. The planner shows that kind's card (`cta_copy`) on 
 | 2 | **Inbox callback** | S04, from episode 2 | none (it isn't an ask) | Proves the comments get read, which is what makes beat 1 work |
 | 3 | **Pinned list** | S06 (or wherever a list is too long to speak) | `pinned` | Turns a list Glenn can't read out into a visit to the comments |
 | 4 | **Share to one person** | S08, the last sentence | `share` | Sharing when it's most useful: right after the timeline |
-| 5 | **Subscribe for the answer** | S10, the last sentences | `subscribe` | Subscribing as the way to get the one thing still unknown |
+| 5 | **Subscribe for the answer** | Early field or desk section, target 1:30–2:30 on the edited clock | `subscribe` | Subscribing as the way to get the one thing still unknown |
 | 6 | **Question of the day** | S12, before the watch-next line | `question` (or `comment`) | A one-word answer is easy, and it serves the story |
 | | **Watch next** | S12, starting the end screen | `endscreen` (no card) | Keeps the session going: names the video on the end screen |
 
@@ -631,7 +633,7 @@ I'm Glenn Carver, and this is the Carver Weather Desk. As of six o'clock Eastern
 - [ ] Every spoken visual hand-off has a `visual:` entry.
 - [ ] What to do: 4–6 numbered steps, each with this event's timing or consequence.
 - [ ] Certain vs. uncertain, with what would change it and the next official update time.
-- [ ] CTA beats (§6): desk report (S02), inbox callback if there is a real report (S04), pinned list if a list exists (S06), share to one person (S08), subscribe for the answer (S10), question of the day + watch next (S12). Every slot filled from the story; the pinned comment is written; at least 75 s between asks.
+- [ ] CTA beats (§6): desk report (S02), inbox callback if there is a real report (S04), pinned list if a list exists (S06), share to one person (S08), subscribe for the answer at 1:30–2:30 on the edited timeline, question of the day + watch next (S12). Every slot filled from the story; the pinned comment is written; at least 75 s between asks.
 - [ ] At most 3 full-host moments, all ≤ 30 s, none in S01–S04.
 - [ ] Banned phrases (§2.5) absent. "Here's the part…" ≤ 2.
 - [ ] Lint passes (§5.2). Estimated video ≤ 12:00 (the lint checks it). One script. Cues unique. New hard names added to the Brand Glossary.

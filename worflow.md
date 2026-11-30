@@ -1,6 +1,12 @@
 # IWN Video Production Workflow
 
+For field footage, follow the November 26 owner direction in `AGENTS.md`. Search the signed-in X and Facebook feeds for people who filmed the event before using secondary sources. When the brief calls for eyewitness-only footage, use creator originals for every field shot.
+
 International Weather Network · Working production guide · Updated 15 October 2026 (GWN sourcing, 13–15 min runtime, clean footage protocol)
+
+## Runtime update, November 25, 2026
+
+Every finished IWN video runs 10:00–12:00. This replaces the earlier variable runtime. Build enough verified footage and Andrew narration for the topic, and check the installed CapCut timeline before delivery. The editable CapCut draft is the deliverable. Use the prior Northeast and Outer Banks IWN drafts as design references for the intro, animated cards, lower thirds, ticker, source tags, watermark, framing and subscribe animation.
 
 ## 0. Current format rules — 18 October 2026 (user decision after the GWN comparison; overrides older numbers below)
 
@@ -43,7 +49,19 @@ International Weather Network · Working production guide · Updated 15 October 
   - **At intake, propose the split:** list the angles with the footage minutes for each, and suggest which videos to make before scripting.
 - Measured reference: `gwn-vs-iwn-comparison-2026-10-18.md`.
 
-### Narration voice (user, 3 Nov 2026)
+### IWN narration (owner, 25 November 2026)
+
+Use the Andrew Multilingual voice at −6% for English IWN episodes. Write the chaptered narration, generate it with Python 3.11 and `make_narration.py`, then check pronunciation and chapter alignment before building the CapCut edit. The owner wants a paste-ready HeyGen script for Carver Weather Desk.
+
+### Archived 17 November IWN HeyGen handoff (use only when explicitly requested)
+IWN is now two-step, like Carver Weather Desk:
+1. **Script first.** Write `script/narration.md` as usual (`## S01 — title` + one paragraph per chapter), and deliver `script/heygen_paste.txt`: plain text, one paragraph per chapter, a blank line between them, no headings or stage directions, numbers spelled the way they should be spoken ("twelve forty-seven", "twenty twenty-six"). Both files hold the same words. Then **stop** and report the path, word count, estimated length (HeyGen reads about 172 wpm: 1,248 words = 7:15) and Titles A/B. Do not run `make_narration.py`.
+2. **The owner records the VO in HeyGen** and returns the audio (mp3/mp4/wav) and an SRT. Copy them to `audio/vo/vo.<ext>` and `audio/vo/vo.srt`.
+3. **`python import_vo.py`** (from `project/`; Python 3.11 with faster-whisper) replaces `make_narration.py`. It splits the single VO at the paragraph boundaries into `audio/narration/S##_0.mp3` + `.srt` and `manifest.json`, so `gen_edl.py`, `frame_all.py` and `build_capcut.py` run unchanged. HeyGen's SRT times drift up to about 1 s from the speech, so word times come from faster-whisper, and each cut sits in the middle of the silent pause between paragraphs. It refuses an SRT that doesn't match the script (under 85 % of words).
+4. **Check the cuts:** `audio/narration/cuts.json` (every cut must lie between `prev_word_end` and `next_word_start`) and `cuts.png` (3 s of waveform around each cut). Listen to the first and last 2 s of each `S##_0.mp3`. The first VO (17 Nov) had all 14 cuts silent, with every segment starting on its paragraph's first word.
+5. Continue with graphics, `gen_edl.py`, `frame_all.py`, `build_capcut.py` and `delivery/youtube.md`, as before.
+
+### Andrew narration voice settings (reconfirmed 25 November 2026)
 - **Voice: edge-tts Andrew Multilingual −6% (free, fast).** It stays the voice for all videos (user decision, 3 Nov 2026). `voices/voices.json` has `"default": "andrew"`, and `make_narration.py` prints `Voice: andrew …` at the start of every run.
 - **The GWN-style ElevenLabs sample is saved, not used:** `voices/gwn-elevenlabs-sample.mp3`, with speed 1.0, stability 0.5 and similarity 0.75. `make_narration.py` can use it only with an ElevenLabs API key in `voices/elevenlabs.env` and `IWN_VOICE=gwn`. There is no key.
 - Local cloning of the sample was tried and dropped: this laptop has no NVIDIA GPU, so it was estimated at 30–60+ min per video, against 1–2 min for Andrew.
@@ -308,7 +326,8 @@ Do not imply that a specific rescue, damage report, or locality is shown unless 
 
 ## 8. Narration and audio
 
-1. Approved voice: edge-tts `en-US-AndrewMultilingualNeural` at rate −6% (free; chosen 8 Oct 2026, confirmed 3 Nov 2026). The GWN-style ElevenLabs sample is saved in `voices/` but unused (no API key). Generate with `make_narration.py`, which writes one MP3 + SRT per block.
+0. **Current IWN voice (25 November 2026)**: Generate English chapter audio with Andrew. See §0 for the channel-specific handoff.
+1. Andrew voice settings: edge-tts `en-US-AndrewMultilingualNeural` at rate −6% (free; chosen 8 Oct 2026, confirmed 3 Nov 2026). The GWN-style ElevenLabs sample is saved in `voices/` but unused (no API key). Generate with `make_narration.py`, which writes one MP3 + SRT per block.
 2. Check pronunciations of towns, rivers, people, and agencies (respellings go in the `SAY` table of `make_narration.py`).
 3. Run `project/qa_narration.py` — transcribes each block and diffs it against the script; fix any omissions or misread numbers.
 4. **No music.** The video uses narration plus the clips' own sound only.
@@ -348,7 +367,8 @@ Check that the first line of `make_narration.py` output says `Voice: andrew (edg
 
 | Step | Command |
 |---|---|
-| Narration per block | `python make_narration.py` |
+| Narration (HeyGen VO, since 17 Nov 2026) | `python import_vo.py` (VO + SRT in `audio/vo/`), check `audio/narration/cuts.json` + `cuts.png` |
+| Narration per block (old edge-tts voice) | `python make_narration.py` |
 | Narration check | `python qa_narration.py` |
 | Music scan | `python audio_scan.py` → set `muted` in `edl.json` |
 | Clean crop audit | `python check_crops.py` → review `crop_check.jpg` for badges/emojis |

@@ -11,7 +11,8 @@ Kept outside `episodes/` so clearing old episodes does not delete it.
 ## Order (run from the episode's `project/` folder)
 | Step | Script | Typical time |
 |---|---|---|
-| Narration | `make_narration.py` | 1-2 min |
+| Narration (HeyGen VO, since 17 Nov 2026) | `import_vo.py` (owner's VO + SRT in `audio/vo/`) | about 2 min (whisper) |
+| Narration (old edge-tts voice) | `make_narration.py` | 1-2 min |
 | Graphics & Ticker | `build_graphics.py` | about 1 min for 13 lower-thirds + ticker |
 | Intro title card | `make_intro.py` (`INTRO` in `cards.py`) | about 10 s |
 | Animated cards | `make_cards.py --stills`, then `make_cards.py` (`CARDS` in `cards.py`) | about 5 s / 40 s for 8-10 cards |
@@ -107,3 +108,18 @@ The look is matched to the user's hand-made Outer Banks graphics (youtube.com/wa
   - `card_schedule()` places each card once under its chapter's narration: at `at` if given, else the first 0.5 s step after the lower-third that fits inside one narration part and covers no `must` clip. Each card fades with alpha keyframes of 0.3 s.
   - Lower-thirds, the subscribe pill and the tickers stay above the cards.
 - Tested 21 Oct on a copy of the France Storm Adam episode: intro + 8 cards from its facts.csv. The draft is 13.2 min, and `build_capcut` takes about 10 s.
+
+## 7 Nov 2026 — break-only clips
+- `edl["break_only"] = ["X16"]` (gen_edl.py post-process) keeps a clip out of narration shots; render.Pool uses it only in sound breaks. For clips whose point is their sound (e.g. a bang). Make the chapter tail match the clip length exactly, or the pool skips it for a tiny gap.
+
+## 17 Nov 2026 — HeyGen voiceover import (`import_vo.py`)
+- IWN narration is now recorded by the owner in HeyGen from `script/heygen_paste.txt` (one paragraph per chapter, numbers spelled as spoken). The owner returns one audio file + one SRT for the whole video.
+- Put them at `audio/vo/vo.<mp3|mp4|wav>` + `audio/vo/vo.srt` (or pass both paths: `python import_vo.py <audio> <srt>`). Run with Python 3.11 (`faster-whisper`, Pillow).
+- Output = the same files `make_narration.py` writes: `audio/narration/S##_0.mp3` + `.srt` (one part per chapter) and `manifest.json` (plus `vo_start`/`vo_end`). Everything downstream is unchanged.
+- How it cuts:
+  1. Script paragraphs (`## S..` in `script/narration.md`) are aligned to the SRT words with difflib, which assigns each SRT word to a chapter. It stops if under 85 % of words align, meaning the VO wasn't made from this script.
+  2. HeyGen SRT times drift up to about 1 s from the speech (first VO: "Thursday." still being spoken 0.9 s after its cue ended). So word times come from faster-whisper `small.en` word timestamps, about 1.5 min for 7 min of VO, cached in `<audio>.words.json`.
+  3. Each cut goes in the middle of the longest pause under -40 dBFS between the last word of one paragraph and the first word of the next.
+  4. Each chapter's SRT keeps HeyGen's cue text, re-timed to the whisper words.
+- Check: `audio/narration/cuts.json` (`prev_word_end` < `cut` < `next_word_start`, `rms_at_cut` low; it prints `CHECK these cuts` otherwise) and `cuts.png` (waveform ±1.5 s around each cut).
+- Tested on the SF waterspouts VO (7:15, 15 chapters): all 14 cuts silent. Whisper on the first/last 2.5 s of each part heard each paragraph's first and last words intact.

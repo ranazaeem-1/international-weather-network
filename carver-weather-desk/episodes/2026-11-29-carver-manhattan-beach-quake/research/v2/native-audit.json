@@ -1,0 +1,12 @@
+{
+  "duration": 607.2,
+  "incident": 550.72,
+  "graphics": 56.48,
+  "incident_percent": 90.698,
+  "field_segments": 25,
+  "source_records": 28,
+  "graphics_accounting": "Every fully graphic frame, all sign-off and tail, and all four wipes (including partial wipes) are counted as graphics. Compact attribution, locator insets and corner presenter over live incident frames preserve the underlying footage classification.",
+  "subscribe_start": 141.72,
+  "subscribe_spoken_end": 146.3,
+  "subscribe_card_end": 149.72
+}
